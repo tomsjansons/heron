@@ -5,8 +5,8 @@ After=network-online.target graphical-session.target
 Wants=network-online.target
 
 [Service]
-ExecStart=%h/.cargo/bin/herond
-ExecReload=%h/.cargo/bin/heron reload
+ExecStart=/usr/bin/herond
+ExecReload=/usr/bin/heron reload
 Restart=on-failure
 RestartSec=10
 

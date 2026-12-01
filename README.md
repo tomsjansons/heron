@@ -43,21 +43,38 @@ Files: config `~/.config/heron/config.toml`, credentials `~/.local/share/heron/*
 (mode 0600; Proton stores the derived key passphrase, never the password),
 acknowledgements `~/.local/state/heron/acks.json`.
 
+## Install
+
+Every merge to `main` publishes a release (see *Releases* in [AGENTS.md](AGENTS.md)) with an
+x86_64 Linux tarball, a ready-built Arch package and its PKGBUILD.
+
+**Arch, with paru** (updates come with `paru -Syu`): add this repo as a PKGBUILD repository in
+`~/.config/paru/paru.conf`,
+
+```ini
+[heron]
+Url = https://github.com/tomsjansons/heron
+Path = pkg/arch
+```
+
+then `paru -Sya && paru -S heron-bin`. It installs `/usr/bin/heron`, `/usr/bin/herond`, the
+systemd user unit `herond.service` and the Noctalia plugin in `/usr/share/heron/plugin`.
+
+**Arch, one-off**: `sudo pacman -U <url of the .pkg.tar.zst on the release page>`.
+
+**From source**: `cargo install --path crates/herond && cargo install --path crates/heron`, then
+copy `contrib/herond.service` to `~/.config/systemd/user/` and point its `ExecStart` and
+`ExecReload` at `~/.cargo/bin`.
+
 ## Setup
 
 ```sh
-cargo install --path crates/herond
-cargo install --path crates/heron
-
-
 heron init                    # asks a few questions, writes ~/.config/heron/config.toml
 
 heron auth google personal    # browser OAuth; see crates/heron-google/src/lib.rs for the Cloud setup
 heron auth proton proton      # password, TOTP, mailbox password if two-password mode
 heron auth discord            # paste your user token
 
-mkdir -p ~/.config/systemd/user
-cp contrib/herond.service ~/.config/systemd/user/
 systemctl --user enable --now herond
 
 heron status
@@ -66,13 +83,13 @@ heron status
 Shell plugin:
 
 ```sh
-ln -s ~/dev/heron/plugin ~/.local/share/noctalia/plugins/heron
+ln -s /usr/share/heron/plugin ~/.local/share/noctalia/plugins/heron   # or this repo's plugin/
 noctalia msg plugins enable toms/heron
 ```
 
-Set the plugin's **heron command** setting to `~/.cargo/bin/heron` (Noctalia's
-PATH usually lacks `~/.cargo/bin`) and add the `toms/heron:mail`,
-`toms/heron:agenda` and `toms/heron:discord` widgets to a bar.
+Add the `toms/heron:mail`, `toms/heron:agenda` and `toms/heron:discord` widgets to a bar. With a
+source install, set the plugin's **heron command** setting to `~/.cargo/bin/heron` (Noctalia's
+PATH usually lacks `~/.cargo/bin`).
 
 ## Caveats
 
