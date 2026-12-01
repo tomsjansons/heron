@@ -1,0 +1,18 @@
+pkgbase = heron-bin
+	pkgdesc = Mail, calendar and Discord sync daemon (Proton, Google, Discord) with a Noctalia bar plugin
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://github.com/tomsjansons/heron
+	arch = x86_64
+	license = GPL-3.0-only
+	depends = gcc-libs
+	depends = glibc
+	optdepends = noctalia: the bar plugin in /usr/share/heron/plugin
+	optdepends = xdg-utils: opening mail and events from the plugin
+	provides = heron
+	conflicts = heron
+	options = !debug
+	source = https://github.com/tomsjansons/heron/releases/download/v0.1.0/heron-v0.1.0-x86_64-linux.tar.gz
+	sha256sums = b913d9af92dd250212f171de42fa6c63470db393d237006574ad9fb0915749c1
+
+pkgname = heron-bin

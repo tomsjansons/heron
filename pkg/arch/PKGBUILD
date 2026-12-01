@@ -16,7 +16,7 @@ provides=('heron')
 conflicts=('heron')
 options=('!debug')
 source=("$url/releases/download/v$pkgver/heron-v$pkgver-x86_64-linux.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('b913d9af92dd250212f171de42fa6c63470db393d237006574ad9fb0915749c1')
 
 package() {
   cd "heron-v$pkgver-x86_64-linux"
