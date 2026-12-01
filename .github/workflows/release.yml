@@ -1,0 +1,148 @@
+# Every push to main is a release: bump the version (see AGENTS.md: #major / #minor in a commit
+# message, else patch), test, build the x86_64 Linux tarball and the Arch package, commit the new
+# version and PKGBUILD back to main, tag vX.Y.Z and publish the GitHub release.
+#
+# The commit back is pushed with GITHUB_TOKEN, which never triggers another workflow run.
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: v
+        run: |
+          v=$(sh .github/scripts/next-version.sh)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [ -n "$v" ]; then echo "Releasing v$v"; else echo "HEAD is already released"; fi
+
+  build:
+    needs: version
+    if: needs.version.outputs.version != ''
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set version
+        run: sed -i '/^\[workspace\.package\]/,/^\[/s/^version = ".*"/version = "'"$VERSION"'"/' Cargo.toml
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace
+      - run: cargo build --release -p heron -p herond
+      - name: Pack
+        run: |
+          d=heron-v$VERSION-x86_64-linux
+          mkdir -p "dist/$d/bin" "dist/$d/share/heron" "dist/$d/lib/systemd/user"
+          cp target/release/heron target/release/herond "dist/$d/bin/"
+          cp -r plugin "dist/$d/share/heron/"
+          cp contrib/herond.service "dist/$d/lib/systemd/user/"
+          cp LICENSE README.md "dist/$d/"
+          "dist/$d/bin/heron" --version
+          tar -C dist -czf "dist/$d.tar.gz" "$d"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarball
+          path: dist/*.tar.gz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: version-files
+          path: |
+            Cargo.toml
+            Cargo.lock
+          if-no-files-found: error
+
+  arch:
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarball
+          path: pkg/arch
+      - name: Update PKGBUILD and build the package
+        run: |
+          cd pkg/arch
+          sum=$(sha256sum "heron-v$VERSION-x86_64-linux.tar.gz" | cut -d' ' -f1)
+          sed -i -e "s/^pkgver=.*/pkgver=$VERSION/" -e "s/^pkgrel=.*/pkgrel=1/" \
+                 -e "s/^sha256sums=.*/sha256sums=('$sum')/" PKGBUILD
+          useradd -m builder
+          chown -R builder .
+          # The tarball sits next to the PKGBUILD, so makepkg checks it against the sum
+          # instead of downloading it (the release doesn't exist yet).
+          su builder -c 'makepkg --printsrcinfo > .SRCINFO && makepkg -f --nodeps --noconfirm'
+          pacman -Qlp ./*.pkg.tar.zst | grep -q 'usr/share/heron/plugin/plugin.toml$'
+          pacman -Qlp ./*.pkg.tar.zst | grep -q 'usr/lib/systemd/user/herond.service$'
+          pacman -Qlp ./*.pkg.tar.zst | grep -q 'usr/bin/heron$'
+          pacman -Qlp ./*.pkg.tar.zst | grep -q 'usr/bin/herond$'
+          cat PKGBUILD .SRCINFO
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch
+          path: |
+            pkg/arch/PKGBUILD
+            pkg/arch/.SRCINFO
+            pkg/arch/*.pkg.tar.zst
+          include-hidden-files: true
+          if-no-files-found: error
+
+  publish:
+    needs: [version, build, arch]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: version-files
+      - uses: actions/download-artifact@v4
+        with:
+          name: arch
+          path: pkg/arch
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarball
+          path: dist
+      - name: Commit, tag and push
+        run: |
+          mkdir -p dist
+          mv pkg/arch/*.pkg.tar.zst dist/
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Cargo.toml Cargo.lock pkg/arch/PKGBUILD pkg/arch/.SRCINFO
+          git commit -m "release v$VERSION [skip ci]"
+          git tag "v$VERSION"
+          # Atomic: if main moved on while this ran, nothing is pushed and the run fails;
+          # the run for the newer push releases it instead.
+          git push --atomic origin HEAD:main "v$VERSION"
+      - name: Create the release
+        run: |
+          gh release create "v$VERSION" --verify-tag --title "v$VERSION" --generate-notes \
+            dist/*.tar.gz dist/*.pkg.tar.zst pkg/arch/PKGBUILD

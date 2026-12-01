@@ -1,0 +1,29 @@
+# Maintainer: Toms Jansons
+#
+# Kept up to date by .github/workflows/release.yml: pkgver and sha256sums are rewritten on every
+# release. Install with paru as a PKGBUILD repo, see README.md "Install".
+pkgname=heron-bin
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Mail, calendar and Discord sync daemon (Proton, Google, Discord) with a Noctalia bar plugin"
+arch=('x86_64')
+url="https://github.com/tomsjansons/heron"
+license=('GPL-3.0-only')
+depends=('gcc-libs' 'glibc')
+optdepends=('noctalia: the bar plugin in /usr/share/heron/plugin'
+            'xdg-utils: opening mail and events from the plugin')
+provides=('heron')
+conflicts=('heron')
+options=('!debug')
+source=("$url/releases/download/v$pkgver/heron-v$pkgver-x86_64-linux.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  cd "heron-v$pkgver-x86_64-linux"
+  install -Dm755 bin/heron "$pkgdir/usr/bin/heron"
+  install -Dm755 bin/herond "$pkgdir/usr/bin/herond"
+  install -Dm644 lib/systemd/user/herond.service "$pkgdir/usr/lib/systemd/user/herond.service"
+  install -dm755 "$pkgdir/usr/share/heron"
+  cp -r --no-preserve=ownership share/heron/plugin "$pkgdir/usr/share/heron/"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}
